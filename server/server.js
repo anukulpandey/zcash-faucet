@@ -31,6 +31,9 @@ const C = {
   minGhAgeDays: +env("MIN_GITHUB_AGE_DAYS", 30),
   explorer: env("EXPLORER_TX_URL", "https://testnet.zcashexplorer.app/transactions/"),
   syncEveryS: +env("SYNC_SECONDS", 60),
+  // A restored wallet rescans in batches of 10,000 blocks, and one batch can take many minutes on a small
+  // CPU. Progress is saved per batch, so a limit shorter than a batch would retry the same one forever.
+  syncTimeoutS: +env("SYNC_TIMEOUT_SECONDS", 3600),
 };
 const walletDir = join(C.data, "wallet");
 const identity = join(C.data, "identity.txt");
@@ -47,10 +50,13 @@ const state = { address: null, balance: null, height: null, lastSyncOk: null, la
 
 // --- wallet: every call goes through one queue, zcash-devtool's sqlite is single-writer ---
 let chain = Promise.resolve();
-const wallet = (args, input) => {
+const wallet = (args, input, timeoutS = 300) => {
   const run = () => new Promise((resolve, reject) => {
-    const p = execFile(C.bin, ["wallet", "-w", walletDir, ...args], { timeout: 300_000, maxBuffer: 16 << 20 }, (err, stdout, stderr) =>
-      err ? reject(new Error((stderr || err.message).trim().split("\n").slice(-3).join(" "))) : resolve(stdout));
+    const p = execFile(C.bin, ["wallet", "-w", walletDir, ...args], { timeout: timeoutS * 1000, maxBuffer: 16 << 20 }, (err, stdout, stderr) => {
+      if (!err) return resolve(stdout);
+      const timedOut = err.killed && err.code == null ? `${args[0]} timed out after ${timeoutS}s. ` : "";
+      reject(new Error(timedOut + (stderr || err.message).trim().split("\n").slice(-3).join(" ")));
+    });
     if (input) p.stdin.end(input);
   });
   const result = chain.then(run, run);
@@ -75,9 +81,12 @@ async function boot() {
   console.log("Faucet address:", state.address);
 }
 
+let syncing = false;
 async function sync() {
+  if (syncing) return; // never queue a second sync: claims would wait behind the backlog
+  syncing = true;
   try {
-    await wallet(["sync", ...lwd]);
+    await wallet(["sync", ...lwd], undefined, C.syncTimeoutS);
     const b = JSON.parse((await wallet(["balance", "--json"])).trim().split("\n").pop());
     state.balance = b;
     state.height = b.chain_tip_height;
@@ -87,6 +96,8 @@ async function sync() {
   } catch (e) {
     state.lastSyncError = e.message;
     console.error("sync failed:", e.message);
+  } finally {
+    syncing = false;
   }
 }
 // Usage stats come from the wallet's own transaction history, which a restore from the seed rebuilds

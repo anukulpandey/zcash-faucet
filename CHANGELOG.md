@@ -14,6 +14,10 @@ All notable changes to this project are documented in this file. The format is b
 - Server: `/api/status` reports `healthy: false` after two failed sends in a row, so the
   uptime monitor notices a faucet that syncs but cannot pay. The new `lastSendError` field
   says why.
+- Server: a wallet restored from its seed on a small CPU can finish catching up. Syncs were
+  stopped after 5 minutes, which could be shorter than one batch of blocks, so the same batch
+  was retried forever. The limit is now 1 hour (`SYNC_TIMEOUT_SECONDS`), and claims no longer
+  wait behind a backlog of queued syncs.
 
 ## [1.3.1] - 2026-11-04
 
