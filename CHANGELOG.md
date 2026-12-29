@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Fixed
+
+- Server: claims work again after testnet activated NU8 at height 4,726,000. The bundled
+  zcash-devtool predated NU8, so every send was rejected with "transaction uses an incorrect
+  consensus branch id". Self-hosted faucets need to pull the new server image.
+
 ## [1.3.1] - 2026-11-04
 
 - Latest tagged release. Changes up to and including this release are recorded in the
