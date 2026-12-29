@@ -46,6 +46,11 @@ test("claim flow against the server", async (t) => {
   assert.match(fail.out, /cooldown was not used/);
   const failStatus = await (await fetch(base + "/api/status")).json();
   assert.equal(failStatus.drips.allTime, 2);
+  assert.match(failStatus.lastSendError, /boom/);
+
+  const recovered = await run(["utest1otheraddress"], env);
+  assert.equal(recovered.code, 0, recovered.out);
+  assert.equal((await (await fetch(base + "/api/status")).json()).lastSendError, null);
 
   const mainnet = await fetch(base + "/api/claim", { method: "POST", body: JSON.stringify({ address: "u1abc" }) });
   assert.equal(mainnet.status, 400);

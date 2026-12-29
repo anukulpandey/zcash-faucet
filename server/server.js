@@ -43,7 +43,7 @@ mkdirSync(C.data, { recursive: true });
 const db = existsSync(dbFile) ? JSON.parse(readFileSync(dbFile, "utf8")) : { byGithub: {}, byAddress: {}, drips: [] };
 const save = () => { writeFileSync(dbFile + ".tmp", JSON.stringify(db)); renameSync(dbFile + ".tmp", dbFile); };
 const now = () => Math.floor(Date.now() / 1000);
-const state = { address: null, balance: null, height: null, lastSyncOk: null, lastSyncError: null, started: now() };
+const state = { address: null, balance: null, height: null, lastSyncOk: null, lastSyncError: null, sendFailures: 0, lastSendError: null, started: now() };
 
 // --- wallet: every call goes through one queue, zcash-devtool's sqlite is single-writer ---
 let chain = Promise.resolve();
@@ -248,6 +248,8 @@ async function claim(req, body) {
   const pay = async () => { try {
     const out = await wallet(["send", "-i", identity, "--address", address, "--value", String(C.dripZat), "--memo", "Thanks for building on Zcash! (zcash-faucet)", "--target-note-count", "10", ...lwd], "y\n");
     const txid = out.match(/^[0-9a-f]{64}$/m)?.[0];
+    state.sendFailures = 0;
+    state.lastSendError = null;
     db.drips.push({ ts: now(), txid, zat: C.dripZat });
     db.drips = db.drips.slice(-500);
     save();
@@ -257,6 +259,8 @@ async function claim(req, body) {
     unstamp(db.byAddress, address);
     if (who !== "anon") unstamp(db.byGithub, who);
     save();
+    state.sendFailures++;
+    state.lastSendError = e.message;
     console.error("send failed:", e.message);
     return [502, { ok: false, error: `Send failed, your cooldown was not used: ${e.message}`, retryAfterSeconds: 120 }];
   } };
@@ -270,12 +274,16 @@ async function claim(req, body) {
 }
 const jobs = new Map(); // claim id -> null while sending, then [code, body]
 
+// Syncing alone is not enough: after a network upgrade an outdated wallet still syncs while every send is
+// rejected. One failed send can be a blip; two in a row mean the faucet is not paying.
+export const isHealthy = (s, nowS = now()) => !!s.lastSyncOk && nowS - s.lastSyncOk < C.syncEveryS * 5 && s.sendFailures < 2;
+
 function status() {
-  const healthy = state.lastSyncOk && now() - state.lastSyncOk < C.syncEveryS * 5;
+  const healthy = isHealthy(state);
   return {
     ok: true,
     version: "1.3.1", // bump with package.json; shows which server build is live
-    healthy: !!healthy,
+    healthy,
     network: C.network === "test" ? "testnet" : C.network,
     dripTaz: C.dripZat / 1e8,
     cooldownSeconds: C.cooldownS,
@@ -288,6 +296,7 @@ function status() {
     height: state.height,
     lastSync: state.lastSyncOk,
     lastSyncError: state.lastSyncError,
+    lastSendError: state.lastSendError,
     donationAddress: state.address,
     // From the chain when available (survives restarts); the local log is only a fallback.
     drips: stats() ? { last24h: stats().dripsLast24h, allTime: stats().drips } : { last24h: db.drips.filter((d) => d.ts > now() - 86400).length, allTime: db.drips.length },

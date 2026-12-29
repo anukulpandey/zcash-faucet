@@ -1,6 +1,15 @@
 import assert from "node:assert";
 import { test } from "node:test";
-import { summarize } from "../server/server.js";
+import { isHealthy, summarize } from "../server/server.js";
+
+test("health needs recent syncs and working sends", () => {
+  const t = 1_800_000_000;
+  assert.equal(isHealthy({ lastSyncOk: null, sendFailures: 0 }, t), false);
+  assert.equal(isHealthy({ lastSyncOk: t - 30, sendFailures: 0 }, t), true);
+  assert.equal(isHealthy({ lastSyncOk: t - 3600, sendFailures: 0 }, t), false);
+  assert.equal(isHealthy({ lastSyncOk: t - 30, sendFailures: 1 }, t), true);
+  assert.equal(isHealthy({ lastSyncOk: t - 30, sendFailures: 2 }, t), false);
+});
 
 test("usage stats from wallet history", () => {
   const day = (iso) => Date.parse(iso) / 1000;

@@ -11,6 +11,9 @@ All notable changes to this project are documented in this file. The format is b
 - Server: claims work again after testnet activated NU8 at height 4,726,000. The bundled
   zcash-devtool predated NU8, so every send was rejected with "transaction uses an incorrect
   consensus branch id". Self-hosted faucets need to pull the new server image.
+- Server: `/api/status` reports `healthy: false` after two failed sends in a row, so the
+  uptime monitor notices a faucet that syncs but cannot pay. The new `lastSendError` field
+  says why.
 
 ## [1.3.1] - 2026-11-04
 
